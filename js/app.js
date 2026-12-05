@@ -38,6 +38,7 @@
     btnCompare: $('btnCompare'),
     cmpView: $('cmpView'), cmpBack: $('cmpBack'), cmpBackText: $('cmpBackText'), cmpProgress: $('cmpProgress'),
     cmpRandom: $('cmpRandom'), cmpGoldberg: $('cmpGoldberg'), cmpDraw: $('cmpDraw'), simAgain: $('simAgain'), simIntro: $('simIntro'),
+    btnProject: $('btnProject'), btnProjExit: $('btnProjExit'), pjBar: $('pjBar'), pjLive: $('pjLive'),
   };
 
   const state = {
@@ -177,10 +178,69 @@
     el.btnCompare.href = compareHref();
   }
 
+  // ---------- Proyectar ----------
+  // Pantalla completa para explicar en clase: la animación y el pseudocódigo arriba, y abajo una franja con el paso y el
+  // reproductor, en letra grande. Como en el portal de redes, no va en el enlace: es una forma de ver la página.
+  let projecting = false;
+  // Solo sale por fullscreenchange la pantalla completa de esta entrada (exitFullscreen es asíncrono y el cambio de una
+  // salida anterior puede llegar después de entrar otra vez).
+  let projFs = false;
+  let pjTitle = null;   // el <h1> de la franja de arriba, solo mientras se proyecta
+  const projNoop = () => {};
+  const projOk = () => state.view === 'op' && !state.practice;
+
+  function enterProject() {
+    if (projecting || !projOk()) return;
+    stop();
+    projecting = true;
+    projFs = false;
+    document.body.classList.add('projecting');
+    // El título de la página va en la cabecera, que se oculta: al proyectar, uno solo, visible en la franja de arriba
+    // (se crea y se quita aquí, para que la página tenga siempre un único <h1>).
+    pjTitle = document.createElement('h1');
+    pjTitle.id = 'pjTitle';
+    pjTitle.className = 'pj-title';
+    el.pjBar.prepend(pjTitle);
+    renderProjectTitle();
+    const root = document.documentElement;
+    // Sin pantalla completa (el navegador no la da o no la deja), el modo funciona igual dentro de la ventana.
+    if (root.requestFullscreen && !document.fullscreenElement) { try { root.requestFullscreen().catch(projNoop); } catch (err) { /* sin pantalla completa */ } }
+    el.btnProject.hidden = true;
+    goTo(state.step, false);   // el pseudocódigo de al lado, con la línea del paso a la vista
+    el.pjLive.textContent = t('projLive');
+    (el.btnNext.disabled ? el.btnPlay : el.btnNext).focus();
+  }
+
+  function exitProject(opts) {
+    if (!projecting) return;
+    projecting = false;
+    document.body.classList.remove('projecting');
+    if (pjTitle) { pjTitle.remove(); pjTitle = null; }
+    el.pjLive.textContent = '';
+    if (document.fullscreenElement && document.exitFullscreen) { try { document.exitFullscreen().catch(projNoop); } catch (err) { /* ya fuera */ } }
+    el.btnProject.hidden = !projOk();
+    if (opts && opts.silent) return;
+    el.btnProject.focus({ preventScroll: true });
+  }
+
+  function renderProjectTitle() {
+    if (!pjTitle) return;
+    pjTitle.textContent = state.variant ? `${meta().name[state.lang]} · ${G.content[state.opId].variants[state.variant].name[state.lang]}` : meta().name[state.lang];
+  }
+
+  el.btnProject.addEventListener('click', () => enterProject());
+  el.btnProjExit.addEventListener('click', () => exitProject());
+  document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement) { if (projecting) projFs = true; return; }
+    if (projecting && projFs) exitProject();
+  });
+
   // ---------- Modo práctica («predice los padres») ----------
 
   function setPracticeMode(on) {
+    if (on) exitProject({ silent: true });
     state.practice = on;
+    el.btnProject.hidden = on;
     el.btnPractice.textContent = t(on ? 'exitPractice' : 'practiceMode');
     el.btnPractice.setAttribute('aria-pressed', String(on));
     el.practiceCard.hidden = !on;
@@ -745,6 +805,7 @@
       if (state.practice) { renderPracticeGivens(); resetPracticeForm(); }
       renderCopies();
       el.btnCompare.href = compareHref();
+      renderProjectTitle();
     } else if (state.view === 'cmp') {
       renderCompare();
     }
@@ -795,6 +856,7 @@
     el.playerBox.hidden = false;
     el.narrationBox.hidden = false;
     el.btnPractice.setAttribute('aria-pressed', 'false');
+    el.btnProject.hidden = false;
     showOnly('op');   // visible antes de dibujar, para medir el ancho disponible
 
     const vs = spec().variants;
@@ -833,6 +895,7 @@
   }
 
   function route() {
+    exitProject({ silent: true });
     const q = new URLSearchParams(location.hash.replace(/^#/, ''));
     if (i18n.languages.indexOf(q.get('lang')) !== -1) state.lang = q.get('lang');
     const id = q.get('op');
@@ -967,6 +1030,7 @@
     renderDrawButton();
     renderParams();
     recompute(0);
+    renderProjectTitle();
   });
 
   el.btnPractice.addEventListener('click', () => setPracticeMode(!state.practice));
@@ -1008,6 +1072,7 @@
 
   document.addEventListener('keydown', (e) => {
     if (state.view !== 'op') return;
+    if (e.key === 'Escape' && projecting) { e.preventDefault(); exitProject(); return; }
     const tag = (e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable) return;
     if (e.altKey || e.ctrlKey || e.metaKey) return;
